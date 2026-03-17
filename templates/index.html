@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>语音 Todo 提醒助手</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #0f172a;
+      color: #e2e8f0;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 2rem 1rem;
+    }
+
+    h1 {
+      font-size: 1.75rem;
+      font-weight: 700;
+      background: linear-gradient(135deg, #6366f1, #a78bfa);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      margin-bottom: 0.25rem;
+    }
+    .subtitle { color: #94a3b8; font-size: 0.9rem; margin-bottom: 2rem; }
+
+    /* ── Voice panel ── */
+    .voice-panel {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 1.25rem;
+      padding: 2rem;
+      width: 100%;
+      max-width: 640px;
+      margin-bottom: 2rem;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 1.25rem;
+    }
+
+    #mic-btn {
+      width: 80px; height: 80px;
+      border-radius: 50%;
+      border: none;
+      background: linear-gradient(135deg, #6366f1, #8b5cf6);
+      color: #fff;
+      font-size: 2rem;
+      cursor: pointer;
+      transition: transform 0.15s, box-shadow 0.15s;
+      box-shadow: 0 4px 20px rgba(99,102,241,0.4);
+      display: flex; align-items: center; justify-content: center;
+    }
+    #mic-btn:hover { transform: scale(1.07); }
+    #mic-btn.recording {
+      animation: pulse 1.2s infinite;
+      background: linear-gradient(135deg, #ef4444, #dc2626);
+      box-shadow: 0 4px 20px rgba(239,68,68,0.5);
+    }
+    @keyframes pulse {
+      0%, 100% { transform: scale(1); }
+      50%       { transform: scale(1.1); }
+    }
+
+    #mic-status { font-size: 0.85rem; color: #94a3b8; }
+
+    #transcript-area {
+      width: 100%;
+      min-height: 80px;
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 0.75rem;
+      padding: 0.85rem 1rem;
+      font-size: 0.95rem;
+      color: #e2e8f0;
+      resize: vertical;
+      font-family: inherit;
+    }
+    #transcript-area:focus { outline: 2px solid #6366f1; border-color: transparent; }
+
+    #analyze-btn {
+      padding: 0.65rem 2rem;
+      background: linear-gradient(135deg, #6366f1, #8b5cf6);
+      border: none;
+      border-radius: 0.65rem;
+      color: #fff;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity 0.15s;
+    }
+    #analyze-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    #analyze-btn:not(:disabled):hover { opacity: 0.88; }
+
+    #analysis-result {
+      width: 100%;
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 0.75rem;
+      padding: 0.85rem 1rem;
+      font-size: 0.85rem;
+      color: #94a3b8;
+      display: none;
+    }
+    #analysis-result.visible { display: block; }
+
+    /* ── Todos list ── */
+    .todos-section {
+      width: 100%;
+      max-width: 640px;
+    }
+    .todos-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 1rem;
+    }
+    .todos-header h2 { font-size: 1.1rem; font-weight: 600; }
+    #clear-done-btn {
+      font-size: 0.78rem;
+      color: #64748b;
+      background: none;
+      border: none;
+      cursor: pointer;
+      text-decoration: underline;
+    }
+    #clear-done-btn:hover { color: #94a3b8; }
+
+    #todo-list { display: flex; flex-direction: column; gap: 0.75rem; }
+
+    .todo-card {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 1rem;
+      padding: 1rem 1.25rem;
+      display: flex;
+      gap: 0.85rem;
+      align-items: flex-start;
+      transition: border-color 0.15s;
+    }
+    .todo-card:hover { border-color: #475569; }
+    .todo-card.completed { opacity: 0.5; }
+    .todo-card.priority-high  { border-left: 3px solid #ef4444; }
+    .todo-card.priority-medium{ border-left: 3px solid #f59e0b; }
+    .todo-card.priority-low   { border-left: 3px solid #22c55e; }
+    .todo-card.reminder-due   { animation: glow 0.8s 3; }
+    @keyframes glow {
+      0%, 100% { box-shadow: none; }
+      50%       { box-shadow: 0 0 18px rgba(99,102,241,0.6); }
+    }
+
+    .todo-check {
+      width: 20px; height: 20px;
+      border: 2px solid #475569;
+      border-radius: 50%;
+      cursor: pointer;
+      flex-shrink: 0;
+      margin-top: 2px;
+      display: flex; align-items: center; justify-content: center;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .todo-card.completed .todo-check {
+      background: #22c55e; border-color: #22c55e; color: #fff;
+    }
+
+    .todo-body { flex: 1; min-width: 0; }
+    .todo-title { font-weight: 600; font-size: 0.95rem; }
+    .todo-card.completed .todo-title { text-decoration: line-through; color: #64748b; }
+    .todo-desc { font-size: 0.82rem; color: #94a3b8; margin-top: 0.2rem; }
+    .todo-meta {
+      display: flex; gap: 0.75rem; align-items: center;
+      margin-top: 0.5rem; flex-wrap: wrap;
+    }
+    .badge {
+      font-size: 0.72rem;
+      padding: 0.15rem 0.55rem;
+      border-radius: 999px;
+      font-weight: 600;
+    }
+    .badge-high   { background: #450a0a; color: #fca5a5; }
+    .badge-medium { background: #451a03; color: #fcd34d; }
+    .badge-low    { background: #052e16; color: #86efac; }
+    .badge-time   { background: #1e1b4b; color: #a5b4fc; }
+    .badge-done   { background: #14532d; color: #86efac; }
+
+    .todo-delete {
+      background: none; border: none; color: #475569;
+      cursor: pointer; font-size: 1rem; padding: 0.2rem;
+      flex-shrink: 0; transition: color 0.15s;
+    }
+    .todo-delete:hover { color: #ef4444; }
+
+    .empty-state {
+      text-align: center;
+      color: #475569;
+      padding: 3rem 0;
+      font-size: 0.9rem;
+    }
+
+    /* ── Toast ── */
+    #toast-container {
+      position: fixed; bottom: 1.5rem; right: 1.5rem;
+      display: flex; flex-direction: column; gap: 0.5rem;
+      z-index: 999;
+    }
+    .toast {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 0.75rem;
+      padding: 0.75rem 1rem;
+      max-width: 320px;
+      font-size: 0.85rem;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+      animation: slideIn 0.25s ease;
+    }
+    .toast-title { font-weight: 700; margin-bottom: 0.2rem; color: #a5b4fc; }
+    @keyframes slideIn {
+      from { transform: translateX(110%); opacity: 0; }
+      to   { transform: translateX(0);   opacity: 1; }
+    }
+  </style>
+</head>
+<body>
+
+<h1>🎙️ 语音 Todo 提醒助手</h1>
+<p class="subtitle">说出你的任务，AI 自动创建提醒</p>
+
+<!-- Voice input panel -->
+<div class="voice-panel">
+  <button id="mic-btn" title="按住录音">🎤</button>
+  <span id="mic-status">点击开始录音</span>
+
+  <textarea id="transcript-area" placeholder="语音识别结果会显示在这里，也可以直接输入文字…"></textarea>
+
+  <button id="analyze-btn">✨ 分析并创建 Todo</button>
+
+  <div id="analysis-result"></div>
+</div>
+
+<!-- Todo list -->
+<section class="todos-section">
+  <div class="todos-header">
+    <h2>我的 Todos</h2>
+    <button id="clear-done-btn">清除已完成</button>
+  </div>
+  <div id="todo-list">
+    <div class="empty-state">暂无待办事项，说点什么吧～</div>
+  </div>
+</section>
+
+<div id="toast-container"></div>
+
+<script>
+const API = "";
+
+// ── Utilities ────────────────────────────────────────────────────────────────
+function fmt(iso) {
+  if (!iso) return null;
+  const d = new Date(iso);
+  const pad = n => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function toast(title, body = "", duration = 5000) {
+  const el = document.createElement("div");
+  el.className = "toast";
+  el.innerHTML = `<div class="toast-title">${title}</div>${body ? `<div>${body}</div>` : ""}`;
+  document.getElementById("toast-container").appendChild(el);
+  setTimeout(() => el.remove(), duration);
+}
+
+function getPriorityLabel(p) {
+  return { high: "紧急", medium: "普通", low: "低优" }[p] || p;
+}
+
+// ── Todo rendering ───────────────────────────────────────────────────────────
+let todos = [];
+
+function renderTodos() {
+  const list = document.getElementById("todo-list");
+  if (!todos.length) {
+    list.innerHTML = '<div class="empty-state">暂无待办事项，说点什么吧～</div>';
+    return;
+  }
+  list.innerHTML = todos.map(t => `
+    <div class="todo-card priority-${t.priority} ${t.completed ? "completed" : ""}"
+         id="todo-${t.id}">
+      <div class="todo-check" onclick="toggleDone('${t.id}')">
+        ${t.completed ? "✓" : ""}
+      </div>
+      <div class="todo-body">
+        <div class="todo-title">${escHtml(t.title)}</div>
+        ${t.description ? `<div class="todo-desc">${escHtml(t.description)}</div>` : ""}
+        <div class="todo-meta">
+          <span class="badge badge-${t.priority}">${getPriorityLabel(t.priority)}</span>
+          ${t.reminder_time ? `<span class="badge badge-time">⏰ ${fmt(t.reminder_time)}</span>` : ""}
+          ${t.completed ? `<span class="badge badge-done">已完成</span>` : ""}
+        </div>
+      </div>
+      <button class="todo-delete" onclick="deleteTodo('${t.id}')" title="删除">✕</button>
+    </div>
+  `).join("");
+}
+
+function escHtml(s) {
+  return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+}
+
+async function loadTodos() {
+  const r = await fetch(`${API}/api/todos`);
+  todos = await r.json();
+  renderTodos();
+}
+
+async function toggleDone(id) {
+  const t = todos.find(x => x.id === id);
+  if (!t) return;
+  const r = await fetch(`${API}/api/todos/${id}`, {
+    method: "PATCH",
+    headers: {"Content-Type":"application/json"},
+    body: JSON.stringify({ completed: !t.completed })
+  });
+  const updated = await r.json();
+  todos = todos.map(x => x.id === id ? updated : x);
+  renderTodos();
+}
+
+async function deleteTodo(id) {
+  await fetch(`${API}/api/todos/${id}`, { method: "DELETE" });
+  todos = todos.filter(x => x.id !== id);
+  renderTodos();
+}
+
+document.getElementById("clear-done-btn").addEventListener("click", async () => {
+  const done = todos.filter(t => t.completed);
+  await Promise.all(done.map(t => fetch(`${API}/api/todos/${t.id}`, { method: "DELETE" })));
+  todos = todos.filter(t => !t.completed);
+  renderTodos();
+});
+
+// ── Web Speech API ───────────────────────────────────────────────────────────
+let recognition = null;
+let isRecording = false;
+
+const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (SpeechRecognition) {
+  recognition = new SpeechRecognition();
+  recognition.lang = "zh-CN";
+  recognition.continuous = true;
+  recognition.interimResults = true;
+
+  recognition.onresult = e => {
+    let interim = "", final = "";
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const text = e.results[i][0].transcript;
+      if (e.results[i].isFinal) final += text;
+      else interim += text;
+    }
+    const area = document.getElementById("transcript-area");
+    if (final) area.value += final;
+    document.getElementById("mic-status").textContent =
+      interim ? `正在识别: ${interim}` : "录音中…";
+  };
+
+  recognition.onerror = e => {
+    console.error("Speech error", e.error);
+    stopRecording();
+    if (e.error === "not-allowed") {
+      toast("麦克风权限被拒绝", "请在浏览器设置中允许麦克风访问。");
+    }
+  };
+
+  recognition.onend = () => { if (isRecording) recognition.start(); };
+} else {
+  document.getElementById("mic-btn").title = "浏览器不支持语音识别，请手动输入";
+  document.getElementById("mic-status").textContent = "浏览器不支持语音识别（请手动输入）";
+}
+
+function startRecording() {
+  if (!recognition) return;
+  isRecording = true;
+  recognition.start();
+  document.getElementById("mic-btn").classList.add("recording");
+  document.getElementById("mic-btn").textContent = "⏹";
+  document.getElementById("mic-status").textContent = "录音中…";
+}
+
+function stopRecording() {
+  if (!recognition) return;
+  isRecording = false;
+  recognition.stop();
+  document.getElementById("mic-btn").classList.remove("recording");
+  document.getElementById("mic-btn").textContent = "🎤";
+  document.getElementById("mic-status").textContent = "点击开始录音";
+}
+
+document.getElementById("mic-btn").addEventListener("click", () => {
+  isRecording ? stopRecording() : startRecording();
+});
+
+// ── Analyze ──────────────────────────────────────────────────────────────────
+document.getElementById("analyze-btn").addEventListener("click", async () => {
+  const text = document.getElementById("transcript-area").value.trim();
+  if (!text) { toast("请先输入或录入内容"); return; }
+
+  const btn = document.getElementById("analyze-btn");
+  btn.disabled = true;
+  btn.textContent = "⏳ 分析中…";
+
+  const result = document.getElementById("analysis-result");
+  result.className = "visible";
+  result.textContent = "Claude 正在分析…";
+
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const r = await fetch(`${API}/api/analyze`, {
+      method: "POST",
+      headers: {"Content-Type":"application/json"},
+      body: JSON.stringify({ text, timezone: tz })
+    });
+    const data = await r.json();
+    if (r.ok) {
+      result.textContent = `✅ ${data.summary || "已创建 " + data.todos.length + " 个 Todo"}`;
+      document.getElementById("transcript-area").value = "";
+      todos = [...data.todos, ...todos];
+      renderTodos();
+      // Request browser notification permission
+      if (Notification.permission === "default") {
+        Notification.requestPermission();
+      }
+    } else {
+      result.textContent = `❌ ${data.error}`;
+    }
+  } catch (e) {
+    result.textContent = `❌ 请求失败: ${e.message}`;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "✨ 分析并创建 Todo";
+  }
+});
+
+// ── SSE: reminder push ────────────────────────────────────────────────────────
+function connectSSE() {
+  const es = new EventSource(`${API}/api/events`);
+  es.onmessage = e => {
+    if (e.data === "connected") return;
+    try {
+      const todo = JSON.parse(e.data);
+      // Update local state
+      todos = todos.map(t => t.id === todo.id ? todo : t);
+      renderTodos();
+      // Highlight
+      const card = document.getElementById(`todo-${todo.id}`);
+      if (card) card.classList.add("reminder-due");
+
+      // Browser notification
+      const body = `${todo.description || ""}`;
+      if (Notification.permission === "granted") {
+        new Notification(`⏰ ${todo.title}`, { body, icon: "/static/icon.png" });
+      } else {
+        toast(`⏰ 提醒: ${todo.title}`, body, 8000);
+      }
+    } catch {}
+  };
+  es.onerror = () => setTimeout(connectSSE, 3000);
+}
+
+// ── Init ──────────────────────────────────────────────────────────────────────
+loadTodos();
+connectSSE();
+if (Notification.permission === "default") {
+  Notification.requestPermission();
+}
+</script>
+</body>
+</html>
